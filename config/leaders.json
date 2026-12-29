@@ -1,0 +1,13 @@
+{
+  "leaders": [
+    {
+      "address": "0x0000000000000000000000000000000000000001",
+      "label": "example-leader",
+      "enabled": false,
+      "copyBuys": true,
+      "copySells": true,
+      "maxCopyEth": "0.05",
+      "notes": "Replace with a real Base wallet you intend to follow. Keep enabled=false until verified."
+    }
+  ]
+}

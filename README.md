@@ -1,89 +1,130 @@
-# Orca CLMM Copytrading Bot
+# Base Copy Trading Bot
 
-Solana copytrading bot for **Orca Whirlpool (CLMM)**.
+Production-oriented copy-trading bot for **Base** (chain id `8453`). It watches configured leader wallets, decodes DEX swaps from transaction receipts, applies risk checks, and mirrors buys/sells from a dedicated hot wallet.
 
-## Features
+The bot defaults to **dry-run** mode. Live trading stays off until you set `DRY_RUN=false` and provide a funded `PRIVATE_KEY`.
 
-- Monitor a target wallet and detect Orca CLMM buy/sell transactions.
-- Copy buy instantly using your own wallet.
-- Configurable sell mode:
-  - `USE_OWN_SELL_LOGIC=true`: sell using your own TP/SL rules.
-  - `USE_OWN_SELL_LOGIC=false`: sell only when target wallet sells.
-- Gather function: export current bot state, recent events, and target wallet token balances.
-- Works with Orca CLMM pools configured via `POOL_MAP_JSON`.
+For technical support, questions, or collaboration opportunities, feel free to contact me at [gmail: summertime6791@gmail.com, telegram: https://t.me/trade_SEB].
 
-## Project Structure
+## What it does
 
-- `src/monitor`: wallet monitoring and Orca trade detection.
-- `src/orca`: Orca CLMM swap execution.
-- `src/services`: state storage, copytrade logic, sell logic loop, gather report.
-- `src/index.ts`: runtime entrypoint.
+- Polls Base blocks and detects transactions sent by enabled leader wallets
+- Reconstructs swaps from ERC-20 / WETH balance changes (Uniswap, Aerodrome-style routers, aggregators)
+- Copies **buys** of non-quote tokens paid with WETH/ETH
+- Copies **sells** back to WETH/ETH, optionally matching the leader’s exit percentage
+- Sizes orders by fixed ETH, percent of leader notional, or percent of portfolio
+- Quotes Uniswap V3 first, then Uniswap V2, and enforces slippage
+- Screens tokens for bytecode, ERC-20 metadata, and round-trip liquidity
+- Enforces max positions, daily loss, gas ceiling, stale-tx cutoff, and a failure circuit breaker
+- Persists processed txs, trades, and positions in SQLite
+- Exposes `/health` and optional Telegram alerts
+
+## Architecture
+
+```
+leaders.json ──► LeaderWatcher ──► SwapDecoder ──► RiskManager
+                                                      │
+                                                      ▼
+wallet / RPC  ◄── CopyExecutor ◄── Sizer ◄── TokenSafety
+                      │
+                      ▼
+                 SQLite + Telegram + /health
+```
 
 ## Requirements
 
-- Node.js 20+
-- Mainnet Solana RPC endpoint (recommended: private RPC for low latency)
-- Funded trading wallet
+- Node.js 20.11+
+- A Base RPC URL (websocket optional)
+- A dedicated bot wallet if you later disable dry-run
 
 ## Setup
 
-1. Install dependencies:
+```bash
+cp .env.example .env
+cp config/leaders.example.json config/leaders.json
+```
 
-   ```bash
-   npm install
-   ```
+Edit `.env` and `config/leaders.json`:
 
-2. Create env file:
+1. Set `BASE_RPC_URL` (and `BASE_WS_URL` if you have one).
+2. Add real leader addresses and set `"enabled": true`.
+3. Leave `DRY_RUN=true` until decoded trades and sizing look correct.
+4. For live mode, set a `PRIVATE_KEY` for a wallet that holds only the ETH you are willing to trade.
 
-   ```bash
-   cp .env.example .env
-   ```
+Install and run (after you choose to install dependencies):
 
-3. Configure `.env`:
-   - `TARGET_WALLET`: wallet you copy.
-   - `TRADER_SECRET_KEY`: your wallet secret key (base58).
-   - `COPY_BUY_SIZE_IN_QUOTE`: fixed quote amount per copied buy.
-   - `DEFAULT_QUOTE_MINT`: quote mint used to buy/sell (e.g. wSOL).
-   - `POOL_MAP_JSON`: map each token mint to Orca Whirlpool address.
-   - Sell mode and risk params.
+```bash
+npm install
+npm run typecheck
+npm test
+npm run dev
+```
 
-## Run
+Useful commands:
 
-- Start bot:
+```bash
+npm run status
+npm run leaders
+npm run positions
+npm run build
+npm start
+```
 
-  ```bash
-  npm run start
-  ```
+## Configuration
 
-- Run gather function only:
+| Variable | Purpose |
+| --- | --- |
+| `DRY_RUN` | Simulate copies without broadcasting transactions |
+| `COPY_MODE` | `fixed`, `percent_leader`, or `percent_portfolio` |
+| `COPY_PERCENT` / `COPY_FIXED_ETH` | Sizing inputs |
+| `MIN_COPY_ETH` / `MAX_COPY_ETH` | Per-trade bounds |
+| `MAX_SLIPPAGE_BPS` | Slippage tolerance, default 150 = 1.5% |
+| `CONFIRMATIONS` | Blocks to wait before acting on a leader tx |
+| `MAX_TX_AGE_SECONDS` | Skip stale leader trades |
+| `MAX_OPEN_POSITIONS` | Cap concurrent copied bags |
+| `MAX_DAILY_LOSS_ETH` | Halt new risk after realized daily loss |
+| `TOKEN_WHITELIST` / `TOKEN_BLACKLIST` | Comma-separated token addresses |
+| `HEALTH_PORT` | HTTP health server, `0` disables |
 
-  ```bash
-  npm run gather
-  ```
+Leader entries support per-wallet `copyBuys`, `copySells`, and `maxCopyEth`.
 
-Gather output is written to `GATHER_OUTPUT_PATH` (default `.data/gather.json`).
+## Runtime modes
 
-## How It Works
+**Dry-run (default).** The bot decodes leader swaps, runs risk checks, quotes a route, and records simulated fills. No private key is required.
 
-1. Monitor target wallet signatures on Solana.
-2. Parse confirmed transactions and keep only Orca Whirlpool interactions.
-3. Detect token deltas for target wallet:
-   - Positive delta => buy event
-   - Negative delta => sell event
-4. On target buy, bot executes buy on configured Whirlpool.
-5. Sell behavior:
-   - Own sell logic mode: periodic TP/SL evaluation.
-   - Follow target mode: sell only when target wallet sells.
+**Live.** Set `DRY_RUN=false` and `PRIVATE_KEY`. Buys spend native ETH through Uniswap V3 SwapRouter02 or Uniswap V2. Sells approve the router if needed and swap back to ETH.
 
-## Important Notes
+## Safety notes
 
-- `DRY_RUN=true` is strongly recommended for first tests.
-- This bot currently uses a **fixed buy size** per copied trade.
-- You must provide accurate `POOL_MAP_JSON`; no auto-routing is included.
-- Low-latency and reliability depend heavily on your RPC quality.
-- Use at your own risk. Trading and smart contract interaction can lose funds.
+- Use a hot wallet with limited funds. Never reuse a treasury or cold wallet key.
+- Keep `DRY_RUN=true` until you have inspected `npm run status` output.
+- Leader wallets can trade illiquid or malicious tokens. Liquidity screening reduces risk; it does not eliminate it.
+- Base reorgs are uncommon but possible. Increase `CONFIRMATIONS` if you prefer slower, safer copies.
+- The public `https://mainnet.base.org` endpoint is rate-limited. Use a dedicated RPC in production.
 
-## 📞 Support
+## Docker
 
-- telegram: https://t.me/trade_SEB
-- twitter:  https://x.com/TradeSEB_
+```bash
+docker compose up --build
+```
+
+The container reads `.env`, mounts `./data` and `./config`, and serves health on port `8787`.
+
+## Project layout
+
+```
+config/                 Leader list and Base token/router addresses
+src/chain/              RPC clients, ABIs, token metadata
+src/watcher/            Block polling and leader tx detection
+src/decoder/            Receipt-based swap reconstruction
+src/copy/               Sizing, quoting, execution
+src/risk/               Trade filters, circuit breaker, token screens
+src/db/                 SQLite persistence
+src/notify/             Telegram alerts
+tests/                  Unit tests for sizing, risk, and amounts
+```
+
+## Contact Information
+
+- Gmail: summertime6791@gmail.com
+- Telegram: https://t.me/trade_SEB
