@@ -1,28 +1,35 @@
-import { createConnection } from "./solana/connection.js";
-import { OrcaCopyTradingBot } from "./bot.js";
-import { logger } from "./logger.js";
+import { createChainClients } from './chain/client.js';
+import { loadEnv } from './config/env.js';
+import { loadLeaders } from './config/leaders.js';
+import { Store } from './db/store.js';
+import { startHealthServer } from './health.js';
+import { createLogger } from './logger.js';
+import { CopyTradingBot } from './bot.js';
 
 async function main(): Promise<void> {
-  const connection = createConnection();
-  const bot = new OrcaCopyTradingBot(connection);
-  const gatherOnly = process.argv.includes("--gather");
+  const env = loadEnv();
+  const logger = createLogger(env);
+  const leaders = loadLeaders(env.leadersConfigPath);
+  const clients = createChainClients(env);
+  const store = new Store(env.databasePath);
+  const bot = new CopyTradingBot(env, clients, store, leaders, logger);
+  const health = startHealthServer(env.healthPort, () => bot.snapshot(), logger);
 
-  if (gatherOnly) {
-    await bot.gatherOnce();
-    return;
-  }
-
-  await bot.start();
-  const shutdown = async () => {
-    logger.info("Shutting down...");
-    await bot.stop();
+  const shutdown = (signal: string) => {
+    logger.info({ signal }, 'shutting down');
+    bot.stop();
+    health?.close();
+    store.close();
     process.exit(0);
   };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  await bot.start();
 }
 
-void main().catch((error) => {
-  logger.error({ error }, "Fatal error in main");
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });

@@ -1,39 +1,41 @@
 {
-  "name": "orca-copytrading-bot",
-  "version": "0.1.0",
-  "description": "Solana Orca CLMM copytrading bot",
-  "main": "dist/index.js",
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "start": "tsx src/index.ts",
-    "gather": "tsx src/index.ts --gather",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
-  },
-  "keywords": [
-    "solana",
-    "orca",
-    "copytrading",
-    "whirlpool",
-    "bot"
-  ],
-  "author": "",
+  "name": "base-copytrading-bot",
+  "version": "1.0.0",
+  "description": "Production copy-trading bot for Base: watch leader wallets, decode DEX swaps, and mirror trades with risk controls.",
+  "type": "module",
+  "private": true,
   "license": "MIT",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src tests --max-warnings=0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "status": "tsx src/cli.ts status",
+    "leaders": "tsx src/cli.ts leaders",
+    "positions": "tsx src/cli.ts positions"
+  },
   "dependencies": {
-    "@coral-xyz/anchor": "^0.29.0",
-    "@orca-so/common-sdk": "^0.6.4",
-    "@orca-so/whirlpools-sdk": "^0.13.5",
-    "@solana/spl-token": "^0.4.8",
-    "@solana/web3.js": "^1.98.0",
-    "axios": "^1.8.4",
-    "bs58": "^6.0.0",
-    "decimal.js": "^10.4.3",
-    "dotenv": "^16.4.5",
+    "better-sqlite3": "^11.8.1",
+    "dotenv": "^16.4.7",
     "pino": "^9.6.0",
-    "zod": "^3.24.2"
+    "pino-pretty": "^13.0.0",
+    "viem": "^2.23.2",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@types/node": "^22.13.10",
-    "tsx": "^4.19.3",
-    "typescript": "^5.8.2"
+    "@eslint/js": "^9.18.0",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.5",
+    "eslint": "^9.18.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^2.1.8"
   }
 }
